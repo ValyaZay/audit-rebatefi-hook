@@ -14,27 +14,26 @@ import {Currency, CurrencyLibrary} from "v4-core/types/Currency.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "v4-core/types/BeforeSwapDelta.sol";
 
-
 /// @title ReFiSwapRebateHook - The ReFi Swap Rebate Hook
 /// @author ChoasSR (https://x.com/0xlinguin)
 contract ReFiSwapRebateHook is BaseHook, Ownable {
     using CurrencyLibrary for Currency;
     using PoolIdLibrary for PoolKey;
     using LPFeeLibrary for uint24;
-    
+
     /* ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™ */
     /*                      IMMUTABLE                      */
     /* ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™ */
-    
+
     address public immutable ReFi;
 
     /* ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™ */
     /*                   STATE VARIABLES                   */
     /* ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™ */
-    
-    uint24 public  buyFee = 0;   
-    uint24 public  sellFee = 3000;    
-    
+
+    uint24 public buyFee = 0;
+    uint24 public sellFee = 3000;
+
     /* ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™ */
     /*                    CUSTOM EVENTS                    */
     /* ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™ */
@@ -46,20 +45,20 @@ contract ReFiSwapRebateHook is BaseHook, Ownable {
     /* ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™ */
     /*                    CUSTOM ERRORS                    */
     /* ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™ */
-   
+
     error ReFiNotInPool();
     error MustUseDynamicFee();
 
     /* ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™ */
     /*                     CONSTRUCTOR                     */
     /* ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™ */
-    
+
     /// @notice Initializes the hook with pool manager and ReFi token address
     /// @param _poolManager Address of the Uniswap V4 pool manager
     /// @param _ReFi Address of the ReFi token
     constructor(IPoolManager _poolManager, address _ReFi) BaseHook(_poolManager) Ownable(msg.sender) {
         ReFi = _ReFi;
-    } 
+    }
 
     /* ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™ */
     /*                    ADMIN FUNCTIONS                  */
@@ -71,26 +70,25 @@ contract ReFiSwapRebateHook is BaseHook, Ownable {
     /// @param amount Amount of tokens to withdraw
     /// @dev Only callable by owner
     function withdrawTokens(address token, address to, uint256 amount) external onlyOwner {
+        //@V:L - return of `transfer` is not used - if false, event will be emitted wrongly - use OpenZeppelin's SafeERC20 library.
         IERC20(token).transfer(to, amount);
-        emit TokensWithdrawn(to, token , amount);
+
+        //@V:L - mixed params order - should be emit TokensWithdrawn(token, to, amount);
+        emit TokensWithdrawn(to, token, amount);
     }
-    
+
     /// @notice Updates the buy and/or sell fee percentages
     /// @param _isBuyFee Whether to update the buy fee
     /// @param _buyFee New buy fee value (if _isBuyFee is true)
     /// @param _isSellFee Whether to update the sell fee
     /// @param _sellFee New sell fee value (if _isSellFee is true)
     /// @dev Only callable by owner
-    function ChangeFee(
-        bool _isBuyFee, 
-        uint24 _buyFee, 
-        bool _isSellFee,
-        uint24 _sellFee
-    ) external onlyOwner {
-        if(_isBuyFee) buyFee = _buyFee;
-        if(_isSellFee) sellFee = _sellFee;
+    function ChangeFee(bool _isBuyFee, uint24 _buyFee, bool _isSellFee, uint24 _sellFee) external onlyOwner {
+        if (_isBuyFee) buyFee = _buyFee;
+        if (_isSellFee) sellFee = _sellFee;
+        //@V:L - no event is emitted after state vars are changed
     }
-    
+
     /* ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™ */
     /*                  UNISWAP FUNCTIONS                  */
     /* ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™ */
@@ -120,11 +118,11 @@ contract ReFiSwapRebateHook is BaseHook, Ownable {
     /// @param key The pool key containing currency pair information
     /// @return Function selector for success
     function _beforeInitialize(address, PoolKey calldata key, uint160) internal view override returns (bytes4) {
-        if (Currency.unwrap(key.currency1) != ReFi && 
-            Currency.unwrap(key.currency1) != ReFi) {
+        //@V:H - currency1 is checked in both cases - false negative when currency0 is ReFi
+        if (Currency.unwrap(key.currency1) != ReFi && Currency.unwrap(key.currency1) != ReFi) {
             revert ReFiNotInPool();
         }
-        
+
         return BaseHook.beforeInitialize.selector;
     }
 
@@ -143,33 +141,57 @@ contract ReFiSwapRebateHook is BaseHook, Ownable {
     /// @param key The pool key for the swap
     /// @param params Swap parameters including direction and amount
     /// @return Function selector, delta (always zero), and the dynamic fee to apply
-    function _beforeSwap(
-        address sender,
-        PoolKey calldata key,
-        SwapParams calldata params,
-        bytes calldata
-    ) internal override returns (bytes4, BeforeSwapDelta, uint24) {
-        
+
+    /*@V:Q
+      - the sender here is PoolManager. How the correct sender is retreived?
+      - check SwapParams
+    */
+    function _beforeSwap(address sender, PoolKey calldata key, SwapParams calldata params, bytes calldata)
+        internal
+        override
+        returns (bytes4, BeforeSwapDelta, uint24)
+    {
+        // @V:Q - ReFi should be token1  - is it true? - check PoolKey
         bool isReFiBuy = _isReFiBuy(key, params.zeroForOne);
-        
-        uint256 swapAmount = params.amountSpecified < 0 
-                ? uint256(-params.amountSpecified) 
-                : uint256(params.amountSpecified);
+
+        /*
+        @V:Q:A
+            - how this amount is passed from hook PoolManager? to unlock -> swap()?
+            - after cast it is not clear - is this exactIn or exactOut?
+            -> frm PoolOperations natspec - he desired input amount if negative (exactIn), or the desired output amount if positive (exactOut)
+        @V:A - this _beforeSwap is called by Hooks::beforeSwap with SwapParams, so `params.amountSpecified` is not affected by this cast
+        */
+        uint256 swapAmount =
+            params.amountSpecified < 0 ? uint256(-params.amountSpecified) : uint256(params.amountSpecified);
 
         uint24 fee;
-        
+
         if (isReFiBuy) {
-            fee = buyFee;    
+            fee = buyFee;
+            // @V:Q - ReFi is not bought yet... - is there a test for this?
+            // @V:L sender is not byer, but PoolManager here
             emit ReFiBought(sender, swapAmount);
         } else {
+            /*
+            @V:M
+            when ReFi is being bought - sellFee is applied
+            when ReFi is sold - buyFee (i.e. 0) will be applied
+            */
             fee = sellFee;
+            //@V:H - sellFee / 1e5 -> incorrect fee 3% instead of 0.3% - denominator should be 1e6
             uint256 feeAmount = (swapAmount * sellFee) / 100000;
+            // @V:Q - ReFi is not sold yet... - is there a test for this?
+            // @V:L sender is not seller, but PoolManager here
             emit ReFiSold(sender, swapAmount, feeAmount);
         }
-    
+
         return (
             BaseHook.beforeSwap.selector,
+            /*@V:Q:A - not clear, shouldn't hook owe something - i.e. hook's delta is negative? or positive?
+            @V:A - natspec says it is always zero... is it correct?
+            */
             BeforeSwapDeltaLibrary.ZERO_DELTA,
+            //@V:E - use fee returned by the hook instead of normal LP hook - i.e overrides fee for current swap
             fee | LPFeeLibrary.OVERRIDE_FEE_FLAG
         );
     }
@@ -177,15 +199,21 @@ contract ReFiSwapRebateHook is BaseHook, Ownable {
     /* ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™ */
     /*                  INTERNAL FUNCTIONS                 */
     /* ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™ */
-    
+
     /// @notice Determines if a swap is buying or selling ReFi
     /// @param key The pool key containing currency information
     /// @param zeroForOne The swap direction
     /// @return True if buying ReFi, false if selling
     function _isReFiBuy(PoolKey calldata key, bool zeroForOne) internal view returns (bool) {
         bool IsReFiCurrency0 = Currency.unwrap(key.currency0) == ReFi;
-        
+
         if (IsReFiCurrency0) {
+            /*
+            @V:E ReFi(0) -> token1
+            input is ReFi, it is sold
+
+            @V:L - mixed up if ReFi is bought or sold -> sellFee will be applied when swap
+            */
             return zeroForOne;
         } else {
             return !zeroForOne;
@@ -202,5 +230,4 @@ contract ReFiSwapRebateHook is BaseHook, Ownable {
     function getFeeConfig() external view returns (uint24, uint24) {
         return (buyFee, sellFee);
     }
-    
 }
