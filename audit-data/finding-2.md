@@ -26,7 +26,7 @@ function withdrawTokens(address token, address to, uint256 amount) external only
 
 **Impact**:
 
-* Wrong data is provided by the protocol to any concerned third-party, reducing on-chain observability and making it harder for off-chain indexers, UIs, and auditors to track reputation history.
+* Wrong data is provided by the protocol to any concerned third-party, reducing on-chain observability and making it harder for off-chain indexers, UIs, and auditors to track history.
 
 ## Proof of Concept
 

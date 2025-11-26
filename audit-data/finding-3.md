@@ -6,9 +6,7 @@ Likelihood: H
 
 ## Description
 
-* Describe the normal behavior in one or more sentences
-
-* Explain the specific issue or problem in one or more sentences
+* An event should be emitted once a state of the protocol is changed, but no events were emitted.
 
 ```solidity
 function ChangeFee(bool _isBuyFee, uint24 _buyFee, bool _isSellFee, uint24 _sellFee) external onlyOwner {
@@ -21,15 +19,11 @@ function ChangeFee(bool _isBuyFee, uint24 _buyFee, bool _isSellFee, uint24 _sell
 
 **Likelihood**:
 
-* Reason 1 // Describe WHEN this will occur (avoid using "if" statements)
-
-* Reason 2
+* The issue occurs every time an owner changes fee.
 
 **Impact**:
 
-* Impact 1
-
-* Impact 2
+* No data is provided by the protocol to any concerned third-party, reducing on-chain observability and making it harder for off-chain indexers, UIs, and auditors to track history.
 
 ## Proof of Concept
 

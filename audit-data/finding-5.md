@@ -6,12 +6,12 @@ Likelihood: H
 
 ## Description
 * Pools, where ReFi is currency1 and `SwapParams::zeroForOne` is `true`: `ReFiSwapRebateHook::_isReFiBuy` will return `false` and `ReFiSwapRebateHook::_beforeSwap` will emit `ReFiSold` event even if ReFi was bought and `sellFee` will be applied instead of `buyFee`.
-* Pools, where ReFi is currency0 and `SwapParams::zeroForOne` is `true`:  `ReFiSwapRebateHook::_isReFiBuy` will return `true` and `ReFiBought` will emit but the ReFi was sold and `buyFee` is applied.
+* Pools, where ReFi is currency0 and `SwapParams::zeroForOne` is `false`:  `ReFiSwapRebateHook::_isReFiBuy` will return `true` and `ReFiBought` will emit but the ReFi was sold and `buyFee` is applied instead of `sellFee`.
 
 
 ```solidity
 function _isReFiBuy(PoolKey calldata key, bool zeroForOne) internal view returns (bool) {
-@>      bool IsReFiCurrency0 = Currency.unwrap(key.currency0) == ReFi;
+        bool IsReFiCurrency0 = Currency.unwrap(key.currency0) == ReFi;
 
 @>      if (IsReFiCurrency0) {
 @>          return zeroForOne;
@@ -34,9 +34,16 @@ function _isReFiBuy(PoolKey calldata key, bool zeroForOne) internal view returns
 * The wrong fee is applied during swap
 
 ## Proof of Concept
-Add the following test to `RebateFiHookTest.t.sol`
+Add the following test and `HookWrapper` contract to `RebateFiHookTest.t.sol`
 
 ```solidity
+contract HookWrapper is ReFiSwapRebateHook {
+    constructor(IPoolManager _poolManager, address _ReFi) ReFiSwapRebateHook(_poolManager, _ReFi) {}
+
+    function isReFiBuy(PoolKey calldata key, bool zeroForOne) external view returns (bool) {
+        return _isReFiBuy(key, zeroForOne);
+    }
+}
 
 function test_isReFiBuy() public {
         // deploy hook wrapper
@@ -60,20 +67,28 @@ function test_isReFiBuy() public {
         isRefiBuy = hookWrapper.isReFiBuy(key, zeroForOne);
         assertEq(isRefiBuy, false);
     }
-    
+
 ```
 
 ## Recommended Mitigation
 
 ```diff
+
 function _isReFiBuy(PoolKey calldata key, bool zeroForOne) internal view returns (bool) {
         bool IsReFiCurrency0 = Currency.unwrap(key.currency0) == ReFi;
-        if (IsReFiCurrency0 && (zeroForOne == false)) {
-            return true;
-        } 
-        if (!IsReFiCurrency0 && (zeroForOne == true)) {
-            return true;
-        }
-        return false;
+
+-        if (IsReFiCurrency0) {
+-          return zeroForOne;
+-        } else {
+-         return !zeroForOne;
+-        }
+
++        if (IsReFiCurrency0 && (zeroForOne == false)) {
++            return true;
++       } 
++        if (!IsReFiCurrency0 && (zeroForOne == true)) {
++            return true;
++        }
++        return false;
     }
 ```

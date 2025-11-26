@@ -24,6 +24,7 @@ import {SqrtPriceMath} from "v4-core/libraries/SqrtPriceMath.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {HookMiner} from "v4-periphery/src/utils/HookMiner.sol";
 import {LPFeeLibrary} from "v4-core/libraries/LPFeeLibrary.sol";
+import {CustomRevert} from "@uniswap/v4-core/src/libraries/CustomRevert.sol";
 
 //@V:E - my imports
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -33,6 +34,7 @@ contract TestReFiSwapRebateHook is Test, Deployers, ERC1155TokenReceiver {
     MockERC20 token;
     MockERC20 reFiToken;
     ReFiSwapRebateHook public rebateHook;
+    HookWrapper public hookWrapper;
 
     Currency ethCurrency = Currency.wrap(address(0));
     Currency tokenCurrency;
@@ -102,6 +104,68 @@ contract TestReFiSwapRebateHook is Test, Deployers, ERC1155TokenReceiver {
         );
     }
 
+    function test_isReFiBuy() public {
+        // deploy hook wrapper
+        bytes memory creationCode1 = type(HookWrapper).creationCode;
+        bytes memory constructorArgs1 = abi.encode(manager, address(reFiToken));
+        uint160 flags1 = uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.AFTER_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG);
+        (, bytes32 salt1) = HookMiner.find(address(this), flags1, creationCode1, constructorArgs1);
+        hookWrapper = new HookWrapper{salt: salt1}(manager, address(reFiToken));
+
+        // ReFi is currency1 and zeroForOne = true -> ReFi should be isReFiBuy, but it is not
+        Currency someCurrency = Currency.wrap(address(5));
+        (key,) = initPool(someCurrency, reFiCurrency, rebateHook, LPFeeLibrary.DYNAMIC_FEE_FLAG, SQRT_PRICE_1_1_s);
+        bool zeroForOne = true;
+        bool isRefiBuy = hookWrapper.isReFiBuy(key, zeroForOne);
+        assertEq(isRefiBuy, false);
+
+        // ReFi is currency0 and zeroForOne = false -> ReFi should be isReFiBuy, but it is not
+        Currency someCurrency2 = Currency.wrap(0x212224d2F2d262cd093EE13240cA4873FccbbA3d);
+        (key,) = initPool(reFiCurrency, someCurrency2, rebateHook, LPFeeLibrary.DYNAMIC_FEE_FLAG, SQRT_PRICE_1_1_s);
+        zeroForOne = false;
+        isRefiBuy = hookWrapper.isReFiBuy(key, zeroForOne);
+        assertEq(isRefiBuy, false);
+    }
+
+    function test_wrongFeeDenominator() public {
+        // deploy hook wrapper
+        bytes memory creationCode1 = type(HookWrapper).creationCode;
+        bytes memory constructorArgs1 = abi.encode(manager, address(reFiToken));
+        uint160 flags1 = uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.AFTER_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG);
+        (, bytes32 salt1) = HookMiner.find(address(this), flags1, creationCode1, constructorArgs1);
+        hookWrapper = new HookWrapper{salt: salt1}(manager, address(reFiToken));
+
+        // ReFi is currency1 and zeroForOne = true -> ReFi should be isReFiBuy, but it is not
+        Currency someCurrency = Currency.wrap(address(5));
+        (key,) = initPool(someCurrency, reFiCurrency, rebateHook, LPFeeLibrary.DYNAMIC_FEE_FLAG, SQRT_PRICE_1_1_s);
+        bool zeroForOne = true;
+        bool isRefiBuy = hookWrapper.isReFiBuy(key, zeroForOne);
+        assertEq(isRefiBuy, false);
+
+        // // ReFi is currency0 and zeroForOne = false -> ReFi should be isReFiBuy, but it is not
+        // Currency someCurrency2 = Currency.wrap(0x212224d2F2d262cd093EE13240cA4873FccbbA3d);
+        // (key,) = initPool(reFiCurrency, someCurrency2, rebateHook, LPFeeLibrary.DYNAMIC_FEE_FLAG, SQRT_PRICE_1_1_s);
+        // zeroForOne = false;
+        // isRefiBuy = hookWrapper.isReFiBuy(key, zeroForOne);
+        // assertEq(isRefiBuy, false);
+    }
+
+    function test_ReFiNotInPool() public {
+        // deploy hook wrapper
+        bytes memory creationCode1 = type(HookWrapper).creationCode;
+        bytes memory constructorArgs1 = abi.encode(manager, address(reFiToken));
+        uint160 flags1 = uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.AFTER_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG);
+        (, bytes32 salt1) = HookMiner.find(address(this), flags1, creationCode1, constructorArgs1);
+        hookWrapper = new HookWrapper{salt: salt1}(manager, address(reFiToken));
+
+        // ReFi is currency0 -> revert with  ReFiNotInPool
+        Currency someCurrency = Currency.wrap(0x212224d2F2d262cd093EE13240cA4873FccbbA3d);
+        PoolKey memory key = PoolKey(reFiCurrency, someCurrency, LPFeeLibrary.DYNAMIC_FEE_FLAG, 60, rebateHook);
+
+        vm.expectRevert(ReFiSwapRebateHook.ReFiNotInPool.selector);
+        hookWrapper.beforeInitialize(key);
+    }
+
     /* ══════════════════════════════════════════════════════════════════
                             INITIALIZATION TESTS
        ══════════════════════════════════════════════════════════════════ */
@@ -156,6 +220,9 @@ contract TestReFiSwapRebateHook is Test, Deployers, ERC1155TokenReceiver {
         assertEq(currentBuyFee, 0, "Buy fee should remain 0");
     }
 
+    event ReFiBought(address indexed buyer, uint256 amount);
+    event ReFiSold(address indexed seller, uint256 amount, uint256 fee);
+
     function test_BuyReFi_MultipleUsers() public {
         uint256 ethAmount = 0.001 ether;
 
@@ -171,6 +238,10 @@ contract TestReFiSwapRebateHook is Test, Deployers, ERC1155TokenReceiver {
         PoolSwapTest.TestSettings memory testSettings =
             PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false});
 
+        vm.expectEmit();
+        //emit ReFiSwapRebateHook.ReFiBought(address(manager), ethAmount);
+        emit ReFiSwapRebateHook.ReFiSold(address(swapRouter), ethAmount, 0);
+        console.log("From RebateFiHookTest sender ", msg.sender);
         swapRouter.swap{value: ethAmount}(key, params, testSettings, ZERO_BYTES);
         vm.stopPrank();
 
@@ -178,7 +249,8 @@ contract TestReFiSwapRebateHook is Test, Deployers, ERC1155TokenReceiver {
         vm.deal(user2, 1 ether);
         vm.startPrank(user2);
         uint256 user2InitialReFi = reFiToken.balanceOf(user2);
-
+        vm.expectEmit();
+        emit ReFiSwapRebateHook.ReFiBought(address(manager), ethAmount);
         swapRouter.swap{value: ethAmount}(key, params, testSettings, ZERO_BYTES);
         vm.stopPrank();
 
@@ -190,36 +262,59 @@ contract TestReFiSwapRebateHook is Test, Deployers, ERC1155TokenReceiver {
     /* ══════════════════════════════════════════════════════════════════
                             SWAP TESTS - SELL ReFi
        ══════════════════════════════════════════════════════════════════ */
+    function test_formula() public pure {
+        uint256 swapAmount = 1 ether;
+        uint24 sellFee = 3000;
+        uint256 feeAmount = (swapAmount * sellFee) / 100000;
+        assertEq(feeAmount, 0.03 ether);
+    }
 
     function test_SellReFi_AppliesFee() public {
         uint256 reFiAmount = 0.01 ether;
+        // eth / refi
+        // zeroforone = true -> should buy, but sell because of bug
 
         vm.startPrank(user1);
         reFiToken.approve(address(swapRouter), type(uint256).max);
 
         // Record initial balances
+        deal(user1, 1 ether);
+        vm.deal(address(swapRouter), 1 ether);
+
         uint256 initialEthBalance = user1.balance;
+        console.log("initialEthBalance ", initialEthBalance);
         uint256 initialReFiBalance = reFiToken.balanceOf(user1);
+        console.log("initialReFiBalance ", initialReFiBalance);
 
         SwapParams memory params = SwapParams({
-            zeroForOne: false, // ReFi -> ETH
-            amountSpecified: -int256(reFiAmount),
-            sqrtPriceLimitX96: TickMath.MAX_SQRT_PRICE - 1
+            zeroForOne: true, amountSpecified: -int256(reFiAmount), sqrtPriceLimitX96: TickMath.MIN_SQRT_PRICE + 1
         });
 
         PoolSwapTest.TestSettings memory testSettings =
             PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false});
+        (, uint24 sellFee) = rebateHook.getFeeConfig();
+
+        ///////////////////////////////
+        uint256 expectedFeeAmount = (reFiAmount * sellFee) / 100000;
+        console.log("expectedFeeAmount ", expectedFeeAmount); //0.00030000 0000000000
+        //10000000000000000
+        //300000000000000
+        //0.010000000000000000
+
+        //////////////////////////////
 
         // Perform swap
         swapRouter.swap(key, params, testSettings, ZERO_BYTES);
         vm.stopPrank();
 
         // Check balances after swap
-        uint256 finalEthBalance = user1.balance;
+        uint256 finalEthBalance = user1.balance; // sellFee is taken from eth
+
         uint256 finalReFiBalance = reFiToken.balanceOf(user1);
 
         // User should have less ReFi and more ETH
-        assertEq(finalReFiBalance, initialReFiBalance - reFiAmount, "ReFi balance should decrease by exact swap amount");
+        // assertEq(finalReFiBalance, initialReFiBalance - reFiAmount, "ReFi balance should decrease by exact swap amount");
+        assertEq(finalEthBalance, initialEthBalance - expectedFeeAmount - reFiAmount);
         assertGt(finalEthBalance, initialEthBalance, "ETH balance should increase after sell");
 
         // Verify sell fee configuration
@@ -499,5 +594,17 @@ contract MockERC20FailsOnTransfer is ERC20 {
 
     function transfer(address, uint256) public pure override returns (bool) {
         return false;
+    }
+}
+
+contract HookWrapper is ReFiSwapRebateHook {
+    constructor(IPoolManager _poolManager, address _ReFi) ReFiSwapRebateHook(_poolManager, _ReFi) {}
+
+    function isReFiBuy(PoolKey calldata key, bool zeroForOne) external view returns (bool) {
+        return _isReFiBuy(key, zeroForOne);
+    }
+
+    function beforeInitialize(PoolKey calldata key) external view returns (bytes4) {
+        return _beforeInitialize(address(0), key, 0);
     }
 }

@@ -1,6 +1,6 @@
 # Title Wrong addresses for buyer and seller are specified in events `ReFiBought` and `ReFiSold`
 Impact:L
-Likelihood:L 
+Likelihood:H 
 
 # Root + Impact
 
@@ -45,15 +45,15 @@ function _beforeSwap(address sender, PoolKey calldata key, SwapParams calldata p
 
 **Impact**:
 
-* Wrong data is stored in logs. The events are useless since the seller's and buyer's addresses are equal and a address of a contract.
+* Wrong data is stored in logs. The events are useless since the seller's and buyer's addresses are equal and are an address of a contract.
 
 ## Proof of Concept
 
 As written in `IHooks` natspec, the sender is the initial msg.sender for the swap call and it is a contract since it should implement `unlockCallback`.
 
 ```solidity
-/// @notice The hook called before a swap
-    /// @param sender The initial msg.sender for the swap call
+    /// @notice The hook called before a swap
+@>  /// @param sender The initial msg.sender for the swap call
     /// @param key The key for the pool
     /// @param params The parameters for the swap
     /// @param hookData Arbitrary data handed into the PoolManager by the swapper to be be passed on to the hook
@@ -68,7 +68,7 @@ As written in `IHooks` natspec, the sender is the initial msg.sender for the swa
 
 ## Recommended Mitigation
 
-It should be implemented a way to retreive a user's address from a contract that calls `swap`. For instance, some `getMsgSender()` function may be implemented and this function may be called by `ReFiSwapRebateHook` to get the user which bought or sold tokens.
+It should be implemented a way to retreive a user's address from a contract that calls `swap`. For instance, some `getMsgSender()` function may be implemented and this function may be called from `ReFiSwapRebateHook` to get the user which bought or sold tokens.
 
 ```diff
 function _beforeSwap(address sender, PoolKey calldata key, SwapParams calldata params, bytes calldata)

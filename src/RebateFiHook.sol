@@ -13,6 +13,7 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Currency, CurrencyLibrary} from "v4-core/types/Currency.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "v4-core/types/BeforeSwapDelta.sol";
+import {console} from "forge-std/console.sol";
 
 /// @title ReFiSwapRebateHook - The ReFi Swap Rebate Hook
 /// @author ChoasSR (https://x.com/0xlinguin)
@@ -70,10 +71,10 @@ contract ReFiSwapRebateHook is BaseHook, Ownable {
     /// @param amount Amount of tokens to withdraw
     /// @dev Only callable by owner
     function withdrawTokens(address token, address to, uint256 amount) external onlyOwner {
-        //@V:L - return of `transfer` is not used - if false, event will be emitted wrongly - use OpenZeppelin's SafeERC20 library.
+        //@V:M:WRITTEN - return of `transfer` is not used - if false, event will be emitted wrongly - use OpenZeppelin's SafeERC20 library.
         IERC20(token).transfer(to, amount);
 
-        //@V:L - mixed params order - should be emit TokensWithdrawn(token, to, amount);
+        //@V:L:WRITTEN - mixed params order - should be emit TokensWithdrawn(token, to, amount);
         emit TokensWithdrawn(to, token, amount);
     }
 
@@ -86,7 +87,6 @@ contract ReFiSwapRebateHook is BaseHook, Ownable {
     function ChangeFee(bool _isBuyFee, uint24 _buyFee, bool _isSellFee, uint24 _sellFee) external onlyOwner {
         if (_isBuyFee) buyFee = _buyFee;
         if (_isSellFee) sellFee = _sellFee;
-        //@V:L - no event is emitted after state vars are changed
     }
 
     /* ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™ */
@@ -118,7 +118,7 @@ contract ReFiSwapRebateHook is BaseHook, Ownable {
     /// @param key The pool key containing currency pair information
     /// @return Function selector for success
     function _beforeInitialize(address, PoolKey calldata key, uint160) internal view override returns (bytes4) {
-        //@V:H - currency1 is checked in both cases - false negative when currency0 is ReFi
+        //@V:H:WRITTEN - currency1 is checked in both cases - false negative when currency0 is ReFi
         if (Currency.unwrap(key.currency1) != ReFi && Currency.unwrap(key.currency1) != ReFi) {
             revert ReFiNotInPool();
         }
@@ -143,7 +143,7 @@ contract ReFiSwapRebateHook is BaseHook, Ownable {
     /// @return Function selector, delta (always zero), and the dynamic fee to apply
 
     /*@V:Q
-      - the sender here is PoolManager. How the correct sender is retreived?
+      - the sender here is the caller of 'swap' on PoolManager (contract). How the correct sender is retreived?
       - check SwapParams
     */
     function _beforeSwap(address sender, PoolKey calldata key, SwapParams calldata params, bytes calldata)
@@ -151,6 +151,8 @@ contract ReFiSwapRebateHook is BaseHook, Ownable {
         override
         returns (bytes4, BeforeSwapDelta, uint24)
     {
+        console.log("From _beforeSwap sender ", sender);
+        console.log("From _beforeSwap msg.sender ", msg.sender);
         // @V:Q - ReFi should be token1  - is it true? - check PoolKey
         bool isReFiBuy = _isReFiBuy(key, params.zeroForOne);
 
@@ -167,21 +169,23 @@ contract ReFiSwapRebateHook is BaseHook, Ownable {
         uint24 fee;
 
         if (isReFiBuy) {
+            console.log("inside if ");
             fee = buyFee;
             // @V:Q - ReFi is not bought yet... - is there a test for this?
-            // @V:L sender is not byer, but PoolManager here
+            // @V:L:WRITTEN sender is not byer, but contract that called 'swap' here
             emit ReFiBought(sender, swapAmount);
         } else {
+            console.log("inside else ");
             /*
-            @V:M
+            @V:M:WRITTEN
             when ReFi is being bought - sellFee is applied
             when ReFi is sold - buyFee (i.e. 0) will be applied
             */
             fee = sellFee;
-            //@V:H - sellFee / 1e5 -> incorrect fee 3% instead of 0.3% - denominator should be 1e6
+            //@V:H:WRITTEN - sellFee / 1e5 -> incorrect fee 3% instead of 0.3% - denominator should be 1e6
             uint256 feeAmount = (swapAmount * sellFee) / 100000;
             // @V:Q - ReFi is not sold yet... - is there a test for this?
-            // @V:L sender is not seller, but PoolManager here
+            // @V:L:WRITTEN sender is not seller, but 'router contract' here
             emit ReFiSold(sender, swapAmount, feeAmount);
         }
 
@@ -212,7 +216,7 @@ contract ReFiSwapRebateHook is BaseHook, Ownable {
             @V:E ReFi(0) -> token1
             input is ReFi, it is sold
 
-            @V:L - mixed up if ReFi is bought or sold -> sellFee will be applied when swap
+            @V:L:WRITTEN - mixed up if ReFi is bought or sold -> sellFee will be applied when swap
             */
             return zeroForOne;
         } else {
